@@ -1,6 +1,6 @@
 // Scriptable • MonthDots • 앱에서 실행하면 설정, 위젯에서는 달력
-const VERSION='1.0.0'
-const NOTES='홈 화면 새로고침 · 갱신 시각과 주기 · GitHub 업데이트와 복원'
+const VERSION='1.1.0'
+const NOTES='날짜·일정 네이티브 텍스트 전환 · 연속 막대와 세로 점 유지 · 새로고침 영역 분리'
 const SOURCE='https://raw.githubusercontent.com/zotinking/MonthDots/main/MonthDots.js'
 function inspectCode(s){
   const m=typeof s==='string' && s.match(/^const VERSION='(\d{1,5}\.\d{1,5}\.\d{1,5})'\r?$/m)
@@ -153,8 +153,8 @@ async function setup(){
         ['limit','하루 최대 일정 줄 수',[0,1,2,3,4,5],['자동 · 남는 공간에 맞춤','1줄','2줄','3줄','최대 4줄','최대 5줄']]
       ])
       if(n===3) await preferences('글자와 색상 표시',[
-        ['font','일정 글자 크기 (px)',[20,22,24,26]],['dot','색상 점 지름 (px)',[4,5,6,7,8]],
-        ['line','종일 일정 색상선 두께 (px)',[2,3,4]],['weekend','주말 색상 구분'],['today','오늘 날짜 테두리']
+        ['font','일정 글자 크기 (기준값)',[20,22,24,26]],['dot','색상 점 지름 (기준값)',[4,5,6,7,8]],
+        ['line','종일 일정 색상선 두께 (기준값)',[2,3,4]],['weekend','주말 색상 구분'],['today','오늘 날짜 테두리']
       ])
       if(n===4){
         const i=await sheet('배경 변경',['차콜','블랙','네이비','포레스트'].map((s,j)=>(j===opt.background?'✓  ':'')+s))
@@ -201,44 +201,112 @@ async function month(now) {
   if(!calendars.length&&!empty) throw Error('캘린더 접근 권한과 표시할 캘린더를 확인하세요.')
   const raw=empty?[]:await CalendarEvent.between(day(1),day(count+1),calendars)
   const events=merge(raw.filter(e=>e.isAllDay?opt.allDay:opt.timed))
-  const w=new ListWidget(), ctx=new DrawContext()
-  const W=1134,H=1182,X=160,top=155,step=Math.floor((H-top-14)/weeks)
-  const slots=Math.min(opt.limit||99,Math.floor((step-57)/35))
-  // 1320px 폭 아이폰의 대형 위젯에 맞춘 픽셀 좌표
-  ctx.size=new Size(W,H)
-  ctx.respectScreenScale=false
-  ctx.opaque=true
-  const color=c=>typeof c==='string'?new Color(c):c
-  function rect(x,y,b,h,c){
-    ctx.setFillColor(color(c))
-    ctx.fillRect(new Rect(x,y,b,h))
-  }
-  function label(t,x,y,b,size,c,center=false,bold=false){
-    ctx.setFont(bold?Font.boldSystemFont(size):Font.systemFont(size))
-    ctx.setTextColor(color(c))
-    if(center) ctx.setTextAlignedCenter()
-    else ctx.setTextAlignedLeft()
-    ctx.drawTextInRect(String(t),new Rect(Math.round(x),Math.round(y),b,Math.ceil(size*1.32)))
-  }
-  // 한글과 공백의 폭을 따로 계산하고 긴 제목은 칸 안에서만 자른다.
-  function fit(s,width){
-    let units=0
-    const chars=[]
-    for(const ch of s){
-      const u=ch===' '?0.30:/[ilI.,:!|()[\]'-]/.test(ch)?0.36:
-        /[MW@]/.test(ch)?0.94:/[A-Z]/.test(ch)?0.71:ch.charCodeAt(0)<128?0.59:1
-      units+=u
-      chars.push([ch,units])
-      if(units*(opt.font-1)>width) break
-    }
-    const size=units*opt.font>width && units*(opt.font-1)<=width?opt.font-1:opt.font
-    return [chars.filter(v=>v[1]*size<=width).map(v=>v[0]).join('').trim(),size]
-  }
+  // 모든 크기는 포인트. 대형 위젯 378 × 394pt 기준, 좌우 여백 포함.
+  const w=new ListWidget()
+  w.setPadding(0,0,0,0)
+  w.spacing=0
+  w.backgroundColor=new Color(backgrounds[opt.background])
+  const screen=Device.screenSize()
+  const sw=Math.min(screen.width,screen.height)
+  const bounds=sw>=440?[378,394]:sw>=428?[364,382]:sw>=414?[348,357]:
+    sw>=390?[338,354]:sw>=375?[321,324]:[292,311]
+  const W=bounds[0]-6,H=bounds[1]-6,unit=W/7
   const ink='#FFFFFF',days='일월화수목금토'
-  const tone=(i,c)=>!opt.weekend?c:i===0?'#FF607B':i===6?'#278AFF':c
-  rect(0,0,W,H,backgrounds[opt.background])
-  label(y+'년 '+(m+1)+'월 '+now.getDate()+'일 '+days[now.getDay()]+'요일',58,29,980,40,ink,false,true)
-  for(let i=0;i<7;i++) label(days[i],7+i*X,102,X,26,tone(i,'#B9B9C1'),true)
+  const tone=(i,c)=>!opt.weekend?c:i===0?'#FF607B':i===6?'#338AFF':c
+  function stack(p,width,height,vertical=false){
+    const a=p.addStack()
+    a.size=new Size(width,height)
+    a.spacing=0
+    if(vertical) a.layoutVertically()
+    else a.layoutHorizontally()
+    a.centerAlignContent()
+    return a
+  }
+  function text(p,t,size,col,bold=false){
+    const a=p.addText(String(t))
+    a.font=bold?Font.boldSystemFont(size):Font.systemFont(size)
+    a.textColor=new Color(col)
+    a.lineLimit=1
+    a.minimumScaleFactor=0.96
+    return a
+  }
+  function solid(p,width,height,c,radius=0){
+    const a=stack(p,width,height)
+    a.backgroundColor=c
+    a.cornerRadius=radius
+    a.addSpacer()
+  }
+  // 날짜와 새로고침 버튼은 요일 행과 분리
+  w.addSpacer(2)
+  const head=stack(w,W,36)
+  head.addSpacer(15)
+  text(head,y+'년 '+(m+1)+'월 '+now.getDate()+'일 '+days[now.getDay()]+'요일',13.5,ink,true)
+  head.addSpacer()
+  if(opt.clock){
+    text(head,[now.getHours(),now.getMinutes()].map(v=>String(v).padStart(2,'0')).join(':'),10,'#C6C6CE')
+    head.addSpacer(7)
+  }
+  if(opt.button && typeof head.addRefreshButton==='function') head.addRefreshButton('↻')
+  head.addSpacer(15)
+  const dow=stack(w,W,13)
+  for(let i=0;i<7;i++){
+    const cell=stack(dow,unit,13)
+    cell.addSpacer()
+    text(cell,days[i],9,tone(i,'#BDBDC5'))
+    cell.addSpacer()
+  }
+  const weekH=Math.floor((H-51)*3/weeks)/3
+  const rowH=11.5
+  const slots=Math.min(opt.limit||99,Math.max(1,Math.floor((weekH-18)/rowH)))
+  const font=opt.font/3+0.25
+  function title(s,width){
+    let used=0,out=''
+    for(const ch of s){
+      const u=ch===' '?0.3:/[ilI.,:!|()[\]'-]/.test(ch)?0.36:
+        /[MW@]/.test(ch)?0.95:/[A-Z]/.test(ch)?0.72:ch.charCodeAt(0)<128?0.60:1
+      used+=u*font
+      if(used>width) break
+      out+=ch
+    }
+    return out.trim()||'…'
+  }
+  function eventCell(row,e,width){
+    row.addSpacer(0.8)
+    const box=stack(row,width-1.6,rowH-0.6)
+    const colors=[...e.colors.values()].slice(0,6)
+    const line=opt.line/3,dot=opt.dot/3
+    const edge=colors.length*(line+0.35)
+    function bars(seq){
+      for(const c of seq){
+        solid(box,line,rowH-0.6,c)
+        box.addSpacer(0.35)
+      }
+    }
+    let left=0,right=0
+    if(e.bar){
+      box.backgroundColor=new Color('#252529')
+      bars(colors)
+      left=right=edge
+    }else{
+      const gap=0.55
+      for(let j=0;j<colors.length;j+=3){
+        const group=colors.slice(j,j+3)
+        const column=stack(box,dot,group.length*(dot+gap)-gap,true)
+        column.spacing=gap
+        for(const c of group) solid(column,dot,dot,c,dot/2)
+        box.addSpacer(gap)
+        left+=dot+gap
+      }
+    }
+    box.addSpacer(0.8)
+    const room=width-1.6-left-right-1.6
+    const label=stack(box,room,rowH-0.6)
+    text(label,title(e.title,room),font,'#DEDEE4')
+    label.addSpacer()
+    box.addSpacer(0.8)
+    if(e.bar) bars(colors.slice().reverse())
+    row.addSpacer(0.8)
+  }
   const cuts=Array.from({length:count+1},(_,i)=>+day(i+1))
   const spans=events.map(e=>{
     const a=cuts.findIndex((t,i)=>i<count && cuts[i+1]>e.start)
@@ -247,8 +315,7 @@ async function month(now) {
     return {...e,a,b,bar:e.all || b>a || e.start<cuts[0] || e.end>cuts[count]}
   }).filter(e=>e.a>=0 && e.b>=e.a).sort((a,b)=>Number(b.bar)-Number(a.bar)||a.start-b.start||b.end-a.end)
   for(let week=0;week<weeks;week++){
-    const first=week*7-offset, base=top+week*step
-    rect(0,base-6,W,1,'#303034')
+    const first=week*7-offset
     const grid=Array.from({length:7},()=>[]),extra=Array(7).fill(0)
     for(const e of spans){
       const l=Math.max(0,e.a-first), r=Math.min(6,e.b-first)
@@ -259,59 +326,50 @@ async function month(now) {
         if(lane===slots) extra[i]++
         else grid[i][lane]=e
       }
-      if(lane===slots) continue
-      const x=9+l*X,b=(r-l+1)*X-4, yy=base+56+lane*35
-      const colors=[...e.colors.values()].slice(0,6)
-      let pad=1
-      if(e.bar){
-        rect(x,yy,b,32,'#242427')
-        for(const c of colors){
-          rect(x+pad,yy,opt.line,32,c)
-          rect(x+b-pad-opt.line,yy,opt.line,32,c)
-          pad+=opt.line+1
-        }
-      }else{
-        // 최대 3개씩 세로 정렬, 4~6개는 두 열로 표시
-        for(let j=0;j<colors.length;j++){
-          const col=Math.floor(j/3), rows=Math.min(3,colors.length-col*3)
-          const dy=15-opt.dot/2+(j%3-(rows-1)/2)*(opt.dot+2)
-          ctx.setFillColor(colors[j])
-          ctx.fillEllipse(new Rect(x+pad+col*(opt.dot+2),yy+dy,opt.dot,opt.dot))
-        }
-        pad+=opt.dot+(Math.ceil(colors.length/3)-1)*(opt.dot+2)
-      }
-      const space=b-pad-(e.bar?pad:0)-4
-      const [text,size]=fit(e.title,space)
-      label(text,x+pad+2,yy+(25-size)/2,space,size,'#E6E6EB')
     }
+    solid(w,W,0.5,new Color('#303034'))
+    const dates=stack(w,W,17)
     for(let i=0;i<7;i++){
-      const n=first+i+1,x=7+i*X
-      if(n<1 || n>count) continue
+      const n=first+i+1
+      const cell=stack(dates,unit,17)
+      if(n<1 || n>count){cell.addSpacer();continue}
+      const side=(unit-23)/2
+      cell.addSpacer(side)
+      const badge=stack(cell,23,15)
       if(opt.today && n===now.getDate()){
-        ctx.setStrokeColor(new Color(ink))
-        ctx.setLineWidth(2)
-        ctx.strokeEllipse(new Rect(x+44,base+5,72,45))
+        badge.borderColor=new Color(ink)
+        badge.borderWidth=0.7
+        badge.cornerRadius=7.5
       }
-      label(n,x,base+5,X,37,tone(i,ink),true,true)
-      if(extra[i]) label('+'+extra[i],x+116,base+14,44,20,'#B9B9C4',true)
+      badge.addSpacer()
+      text(badge,n,12.5,tone(i,ink),true)
+      badge.addSpacer()
+      if(extra[i]){
+        const more=stack(cell,side,15)
+        more.addSpacer()
+        text(more,'+'+extra[i],6.5,'#C5C5CE')
+        more.addSpacer()
+      }else cell.addSpacer(side)
     }
-  }
-  const stamp=[now.getHours(),now.getMinutes()].map(v=>String(v).padStart(2,'0')).join(':')
-  w.setPadding(0,0,0,0)
-  let button=false
-  if(opt.button && typeof w.addStack==='function'){
-    const row=w.addStack()
-    if(typeof row.addRefreshButton==='function'){
-      row.layoutHorizontally()
-      row.setPadding(3,0,0,18)
-      row.addSpacer()
-      row.addRefreshButton('↻')
-      w.addSpacer()
-      button=true
+    // 같은 행의 연속 날짜를 하나의 스택으로 묶어 주 경계에서만 분할
+    let drawn=0
+    for(let lane=0;lane<slots;lane++){
+      if(!grid.some(col=>col[lane])) break
+      const row=stack(w,W,rowH)
+      for(let i=0;i<7;){
+        const e=grid[i][lane]
+        let end=i+1
+        while(end<7 && grid[end][lane]===e) end++
+        const width=(end-i)*unit
+        if(e) eventCell(row,e,width)
+        else row.addSpacer(width)
+        i=end
+      }
+      drawn++
     }
+    w.addSpacer(weekH-17.5-drawn*rowH)
   }
-  if(opt.clock) label(stamp,button?792:932,38,132,28,'#C0C0C8',true)
-  w.backgroundImage=ctx.getImage()
+  w.addSpacer()
   w.refreshAfterDate=new Date(+now+opt.minutes*60*1000)
   w.url='calshow:'+Math.floor(+now/1000-978307200)
   return w
