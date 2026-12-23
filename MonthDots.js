@@ -1,6 +1,6 @@
 // Scriptable • MonthDots • 앱에서 실행하면 설정, 위젯에서는 달력
-const VERSION='1.1.2'
-const NOTES='날짜 숫자를 한 자리씩 독립 배치 · 종일 일정에 캘린더 색 배경 적용'
+const VERSION='1.1.3'
+const NOTES='날짜 영역 v1.1.1 복원 · 중복 종일 일정 배경을 위아래로 분할'
 const SOURCE='https://raw.githubusercontent.com/zotinking/MonthDots/main/MonthDots.js'
 function inspectCode(s){
   const m=typeof s==='string' && s.match(/^const VERSION='(\d{1,5}\.\d{1,5}\.\d{1,5})'\r?$/m)
@@ -295,9 +295,26 @@ async function month(now) {
     const outlined=e.bar && !filled
     let fg='#DEDEE4'
     if(filled){
-      const pair=palette(colors[0])
-      box.backgroundColor=pair[0]
-      fg=pair[1]
+      if(colors.length===1){
+        const pair=palette(colors[0])
+        box.backgroundColor=pair[0]
+        fg=pair[1]
+      }else{
+        // 캘린더별 가로 띠를 한 행 안에 배치하고 제목은 한 번만 표시
+        const bands=new LinearGradient()
+        bands.startPoint=new Point(0.5,0)
+        bands.endPoint=new Point(0.5,1)
+        const stops=[],positions=[],n=colors.length
+        colors.forEach((c,i)=>{
+          const tint=new Color(palette(c)[0].hex,0.39)
+          stops.push(tint,tint)
+          positions.push(i===0?0:i/n+0.0001,i===n-1?1:(i+1)/n-0.0001)
+        })
+        bands.colors=stops
+        bands.locations=positions
+        box.backgroundGradient=bands
+        fg='#FFFFFF'
+      }
       box.cornerRadius=(rowH-0.6)/2
       left=right=1.6
       box.addSpacer(left)
@@ -306,7 +323,7 @@ async function month(now) {
       box.backgroundColor=new Color('#252529')
       bars(colors)
       left=right=edge
-    }else if(!filled || colors.length>1){
+    }else if(!filled){
       const gap=0.55
       for(let j=0;j<colors.length;j+=3){
         const group=colors.slice(j,j+3)
@@ -362,14 +379,10 @@ async function month(now) {
         badge.cornerRadius=8
       }
       const digits=String(n)
-      // 각 자릿수의 너비를 별도로 확보해 뒷자리 잘림 방지
-      const digitW=9
-      badge.addSpacer((width-digits.length*digitW)/2)
-      for(const ch of digits){
-        const slot=stack(badge,digitW,16)
-        const number=text(slot,ch,12.5,tone(i,ink),true)
-        number.minimumScaleFactor=0.82
-      }
+      const inset=digits.length===1?10:6
+      badge.addSpacer(inset)
+      const number=text(badge,digits,12.5,tone(i,ink),true)
+      number.minimumScaleFactor=0.85
       if(extra[i]){
         const more=stack(cell,side,16)
         const countText=text(more,'+'+extra[i],6.5,'#C5C5CE')
