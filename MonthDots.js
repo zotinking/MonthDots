@@ -1,6 +1,6 @@
 // Scriptable • MonthDots • 앱에서 실행하면 설정, 위젯에서는 달력
-const VERSION='1.1.1'
-const NOTES='10~31일 날짜 잘림 수정 · 추가 일정 수 표시 영역 분리'
+const VERSION='1.1.2'
+const NOTES='날짜 숫자를 한 자리씩 독립 배치 · 종일 일정에 캘린더 색 배경 적용'
 const SOURCE='https://raw.githubusercontent.com/zotinking/MonthDots/main/MonthDots.js'
 function inspectCode(s){
   const m=typeof s==='string' && s.match(/^const VERSION='(\d{1,5}\.\d{1,5}\.\d{1,5})'\r?$/m)
@@ -60,7 +60,7 @@ async function changeVersion(restore){
 }
 const fm=FileManager.local()
 const path=fm.joinPath(fm.libraryDirectory(),'MonthDots-settings-v2.json')
-const defaults={ids:null,combine:true,allDay:true,timed:true,limit:0,background:0,font:24,dot:6,line:3,weekend:true,today:true,minutes:15,clock:true,button:true}
+const defaults={ids:null,combine:true,allDay:true,tint:true,timed:true,limit:0,background:0,font:24,dot:6,line:3,weekend:true,today:true,minutes:15,clock:true,button:true}
 const backgrounds=['#111113','#000000','#101C30','#12261F']
 let opt={...defaults}
 function save(change){
@@ -154,6 +154,7 @@ async function setup(){
       ])
       if(n===3) await preferences('글자와 색상 표시',[
         ['font','일정 글자 크기 (기준값)',[20,22,24,26]],['dot','색상 점 지름 (기준값)',[4,5,6,7,8]],
+        ['tint','종일 일정 배경',[true,false],['캘린더 색 채우기','양쪽 색상선']],
         ['line','종일 일정 색상선 두께 (기준값)',[2,3,4]],['weekend','주말 색상 구분'],['today','오늘 날짜 테두리']
       ])
       if(n===4){
@@ -270,6 +271,13 @@ async function month(now) {
     }
     return out.trim()||'…'
   }
+  function palette(c){
+    const hex=String(c.hex||'').replace(/^#/,'').slice(0,6)
+    if(!/^[0-9a-f]{6}$/i.test(hex)) return [new Color('#303039'),'#FFFFFF']
+    const rgb=hex.match(/../g).map(h=>parseInt(h,16))
+    const tint=rgb.map(v=>Math.round(v*0.62+255*0.38).toString(16).padStart(2,'0')).join('')
+    return [new Color('#'+hex,0.22),'#'+tint]
+  }
   function eventCell(row,e,width){
     row.addSpacer(0.8)
     const box=stack(row,width-1.6,rowH-0.6)
@@ -283,11 +291,22 @@ async function month(now) {
       }
     }
     let left=0,right=0
-    if(e.bar){
+    const filled=e.all && opt.tint
+    const outlined=e.bar && !filled
+    let fg='#DEDEE4'
+    if(filled){
+      const pair=palette(colors[0])
+      box.backgroundColor=pair[0]
+      fg=pair[1]
+      box.cornerRadius=(rowH-0.6)/2
+      left=right=1.6
+      box.addSpacer(left)
+    }
+    if(outlined){
       box.backgroundColor=new Color('#252529')
       bars(colors)
       left=right=edge
-    }else{
+    }else if(!filled || colors.length>1){
       const gap=0.55
       for(let j=0;j<colors.length;j+=3){
         const group=colors.slice(j,j+3)
@@ -301,10 +320,10 @@ async function month(now) {
     box.addSpacer(0.8)
     const room=width-1.6-left-right-1.6
     const label=stack(box,room,rowH-0.6)
-    text(label,title(e.title,room),font,'#DEDEE4')
-    label.addSpacer()
+    text(label,title(e.title,room),font,fg)
     box.addSpacer(0.8)
-    if(e.bar) bars(colors.slice().reverse())
+    if(filled) box.addSpacer(right)
+    if(outlined) bars(colors.slice().reverse())
     row.addSpacer(0.8)
   }
   const cuts=Array.from({length:count+1},(_,i)=>+day(i+1))
@@ -343,10 +362,14 @@ async function month(now) {
         badge.cornerRadius=8
       }
       const digits=String(n)
-      const inset=digits.length===1?10:6
-      badge.addSpacer(inset)
-      const number=text(badge,digits,12.5,tone(i,ink),true)
-      number.minimumScaleFactor=0.85
+      // 각 자릿수의 너비를 별도로 확보해 뒷자리 잘림 방지
+      const digitW=9
+      badge.addSpacer((width-digits.length*digitW)/2)
+      for(const ch of digits){
+        const slot=stack(badge,digitW,16)
+        const number=text(slot,ch,12.5,tone(i,ink),true)
+        number.minimumScaleFactor=0.82
+      }
       if(extra[i]){
         const more=stack(cell,side,16)
         const countText=text(more,'+'+extra[i],6.5,'#C5C5CE')
