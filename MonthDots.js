@@ -1,6 +1,6 @@
 // Scriptable • MonthDots • 앱에서 실행하면 설정, 위젯에서는 달력
-const VERSION='1.1.0'
-const NOTES='날짜·일정 네이티브 텍스트 전환 · 연속 막대와 세로 점 유지 · 새로고침 영역 분리'
+const VERSION='1.1.1'
+const NOTES='10~31일 날짜 잘림 수정 · 추가 일정 수 표시 영역 분리'
 const SOURCE='https://raw.githubusercontent.com/zotinking/MonthDots/main/MonthDots.js'
 function inspectCode(s){
   const m=typeof s==='string' && s.match(/^const VERSION='(\d{1,5}\.\d{1,5}\.\d{1,5})'\r?$/m)
@@ -333,22 +333,24 @@ async function month(now) {
       const n=first+i+1
       const cell=stack(dates,unit,17)
       if(n<1 || n>count){cell.addSpacer();continue}
-      const side=(unit-23)/2
+      // 양쪽 가변 여백이 숫자를 압축하지 않도록 글자 영역을 독립시킨다.
+      const width=28, side=(unit-width)/2
       cell.addSpacer(side)
-      const badge=stack(cell,23,15)
+      const badge=stack(cell,width,16)
       if(opt.today && n===now.getDate()){
         badge.borderColor=new Color(ink)
         badge.borderWidth=0.7
-        badge.cornerRadius=7.5
+        badge.cornerRadius=8
       }
-      badge.addSpacer()
-      text(badge,n,12.5,tone(i,ink),true)
-      badge.addSpacer()
+      const digits=String(n)
+      const inset=digits.length===1?10:6
+      badge.addSpacer(inset)
+      const number=text(badge,digits,12.5,tone(i,ink),true)
+      number.minimumScaleFactor=0.85
       if(extra[i]){
-        const more=stack(cell,side,15)
-        more.addSpacer()
-        text(more,'+'+extra[i],6.5,'#C5C5CE')
-        more.addSpacer()
+        const more=stack(cell,side,16)
+        const countText=text(more,'+'+extra[i],6.5,'#C5C5CE')
+        countText.minimumScaleFactor=0.65
       }else cell.addSpacer(side)
     }
     // 같은 행의 연속 날짜를 하나의 스택으로 묶어 주 경계에서만 분할
